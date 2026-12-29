@@ -416,6 +416,34 @@ async function collect(ctx: Ctx) {
   return { asOf, items: list.filter((l) => !l.closed && l.dueNow.count > 0) };
 }
 
+/** របាយការណ៍ត្រួតពិនិត្យតាមសាខា/ភ្នាក់ងារ៖ ត្រូវប្រមូលតាមតារាង ធៀបនឹងប្រមូលបានជាក់ស្ដែង + ហួសកំណត់ */
+async function supervise(ctx: Ctx) {
+  const s = need(ctx.s);
+  const f = ctx.url.searchParams;
+  const today = todayKH();
+  const from = D(f.get("from")) || today.slice(0, 8) + "01";
+  const to = D(f.get("to")) || today;
+  const list = await loadLoans(s, { asOf: to, branch: ID(f.get("branch")) ?? undefined, agent: ID(f.get("agent")) ?? undefined }, true);
+  const loans = list.map((l: any) => {
+    const incl = l.params.feeMode === "included";
+    const planned = (l.rows as any[]).filter((r) => r.date >= from && r.date <= to)
+      .reduce((a, r) => a + r.principal + r.interest + (incl ? r.admFee + r.colFee : 0), 0);
+    const plannedCount = (l.rows as any[]).filter((r) => r.date >= from && r.date <= to).length;
+    const pin = (l.payments as any[]).filter((p) => p.pay_date >= from && p.pay_date <= to);
+    const collected = pin.reduce((a, p) => a + p.principal + p.interest + p.fee, 0);
+    const last = (l.payments as any[]).length ? (l.payments as any[])[(l.payments as any[]).length - 1].pay_date : "";
+    return {
+      id: l.id, code: l.code, customer_name: l.customer_name, customer_phone: l.customer_phone,
+      branch_id: l.branch_id, branch_name: l.branch_name, agent_id: l.agent_id, agent_name: l.agent_name,
+      currency: l.params.currency, principal: l.params.principal, status: l.status, closed: l.closed,
+      planned, plannedCount, collected, payCount: pin.length, lastPay: last,
+      lateAmount: l.late.principal + l.late.interest + l.late.fee, lateCount: l.overdueCount, lateDays: l.overdueDays,
+      principalLeft: l.principalLeft, customer_id: l.customer_id,
+    };
+  });
+  return { from, to, loans };
+}
+
 async function dashboard(ctx: Ctx) {
   const s = need(ctx.s);
   const today = todayKH();
@@ -510,6 +538,7 @@ export async function handle(method: string, segs: string[], url: URL, body: any
     case "loans": return loans(ctx);
     case "payments": return payments(ctx);
     case "collect": return collect(ctx);
+    case "supervise": return supervise(ctx);
     case "dashboard": return dashboard(ctx);
     case "holidays": return holidays(ctx);
     case "seed": {

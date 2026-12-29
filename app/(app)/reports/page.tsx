@@ -7,7 +7,7 @@ import { KH_MONTHS, STATUS_LABEL, curName, fdate, kd, money, num, todayKH } from
 
 const TABS = [
   ["plan", "ផែនការប្រមូលតាមភ្នាក់ងារ"], ["late", "អតិថិជនហួសកំណត់"], ["group", "សរុបខ្ចី/សង តាមក្រុម"],
-  ["close", "បិទបញ្ជីប្រចាំខែ"], ["port", "ស្ថានភាពកម្ចី"],
+  ["sup", "ត្រួតពិនិត្យសាខា/ភ្នាក់ងារ"], ["close", "បិទបញ្ជីប្រចាំខែ"], ["port", "ស្ថានភាពកម្ចី"],
 ];
 const T = (a: any) => a.principal + a.interest + a.fee;
 
@@ -19,6 +19,7 @@ export default function Reports() {
       {tab === "plan" && <Plan late={false} />}
       {tab === "late" && <Plan late />}
       {tab === "group" && <Group />}
+      {tab === "sup" && <Supervise />}
       {tab === "close" && <Closing />}
       {tab === "port" && <Portfolio />}
     </div>
@@ -200,6 +201,82 @@ function Portfolio() {
           { key: "r", label: "ចំនួននៅខ្វះសរុប", align: "r", render: (r) => money(r.rem, r.c), text: (r) => r.rem },
         ]}
       />
+    </div>
+  );
+}
+
+
+/** ត្រួតពិនិត្យតាមសាខា/ភ្នាក់ងារ៖ ត្រូវប្រមូលតាមតារាង ធៀបប្រមូលបានជាក់ស្ដែង ហួសកំណត់ */
+function Supervise() {
+  const me = useMe();
+  const t = todayKH();
+  const multi = me.org?.mode === "multi" && me.user.role === "owner";
+  const hasAgents = me.org?.agent_mode === "agents" && me.user.role !== "agent";
+  const [from, setFrom] = useState(t.slice(0, 8) + "01"); const [to, setTo] = useState(t);
+  const [by, setBy] = useState(multi ? "branch" : "agent");
+  const [branch, setBranch] = useState(0); const [agent, setAgent] = useState(0); const [cur, setCur] = useState("USD");
+  const [only, setOnly] = useState("");
+  const { data } = useApi<{ loans: any[] }>("supervise" + qs({ from, to, branch, agent }));
+  const loans = useMemo(() => (data?.loans || []).filter((l) => l.currency === cur), [data, cur]);
+  const gk = (l: any) => (by === "branch" ? l.branch_name || "—" : l.agent_name || "មិនកំណត់");
+  const rows = useMemo(() => {
+    const m = new Map<string, any>();
+    for (const l of loans) {
+      const k = gk(l);
+      if (!m.has(k)) m.set(k, { k, cus: new Set(), loans: 0, active: 0, out: 0, planned: 0, collected: 0, pays: 0, late: 0, lateLoans: 0 });
+      const r = m.get(k);
+      r.cus.add(l.customer_id); r.loans++;
+      if (!l.closed) { r.active++; r.out += l.principalLeft; r.late += l.lateAmount; if (l.lateCount > 0) r.lateLoans++; }
+      r.planned += l.planned; r.collected += l.collected; r.pays += l.payCount;
+    }
+    return [...m.values()].map((r) => ({ ...r, cus: r.cus.size, rate: r.planned > 0 ? (r.collected / r.planned) * 100 : 0 })).sort((a, b) => a.k.localeCompare(b.k));
+  }, [loans, by]);
+  const detail = useMemo(() => loans.filter((l) => !only || gk(l) === only).sort((a, b) => b.lateDays - a.lateDays), [loans, only, by]);
+  const pct = (n: number) => n.toFixed(1) + "%";
+  return (
+    <div>
+      <div className="bar">
+        <label className="mut">ពី <input className="inp" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="mut">ដល់ <input className="inp" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        {(multi || hasAgents) && (
+          <select className="inp" value={by} onChange={(e) => { setBy(e.target.value); setOnly(""); }}>
+            {multi && <option value="branch">តាមសាខា</option>}
+            {hasAgents && <option value="agent">តាមភ្នាក់ងារ/បុគ្គលិក</option>}
+          </select>
+        )}
+        <OrgFilters branch={branch} agent={agent} setBranch={setBranch} setAgent={setAgent} />
+        <select className="inp" value={cur} onChange={(e) => setCur(e.target.value)}><option value="USD">ដុល្លារ</option><option value="KHR">រៀល</option></select>
+      </div>
+      <ReportTable name="ត្រួតពិនិត្យ" title={`របាយការណ៍ត្រួតពិនិត្យ${by === "branch" ? "តាមសាខា" : "តាមភ្នាក់ងារ"}`}
+        sub={`ពី ${fdate(from)} ដល់ ${fdate(to)} · ${curName(cur)}`} rows={rows} landscape
+        cols={[
+          { key: "k", label: by === "branch" ? "សាខា" : "ភ្នាក់ងារ", render: (r) => <a href="#" onClick={(e) => { e.preventDefault(); setOnly(only === r.k ? "" : r.k); }}><b>{r.k}</b></a>, text: (r) => r.k },
+          { key: "cus", label: "អតិថិជន", align: "c", text: (r) => r.cus, sum: (r) => r.cus, fmt: (n) => String(n) },
+          { key: "act", label: "កម្ចីកំពុងដំណើរការ", align: "c", text: (r) => r.active, sum: (r) => r.active, fmt: (n) => String(n) },
+          { key: "out", label: "ប្រាក់ដើមនៅខាងក្រៅ", align: "r", render: (r) => num(r.out, cur), text: (r) => r.out, sum: (r) => r.out, fmt: (n) => num(n, cur) },
+          { key: "pl", label: "ត្រូវប្រមូលតាមតារាង", align: "r", render: (r) => num(r.planned, cur), text: (r) => r.planned, sum: (r) => r.planned, fmt: (n) => num(n, cur) },
+          { key: "co", label: "ប្រមូលបានជាក់ស្ដែង", align: "r", render: (r) => <b>{num(r.collected, cur)}</b>, text: (r) => r.collected, sum: (r) => r.collected, fmt: (n) => num(n, cur) },
+          { key: "rt", label: "អត្រាប្រមូល", align: "c", render: (r) => <span className={"badge " + (r.rate >= 90 ? "green" : r.rate >= 60 ? "yellow" : "red")}>{pct(r.rate)}</span>, text: (r) => pct(r.rate) },
+          { key: "lt", label: "កម្ចីហួសកំណត់", align: "c", text: (r) => r.lateLoans, sum: (r) => r.lateLoans, fmt: (n) => String(n) },
+          { key: "la", label: "ទឹកប្រាក់ហួសកំណត់", align: "r", render: (r) => <span style={{ color: r.late > 0 ? "var(--red)" : undefined }}>{num(r.late, cur)}</span>, text: (r) => r.late, sum: (r) => r.late, fmt: (n) => num(n, cur) },
+        ]}
+        empty="គ្មានទិន្នន័យ" />
+      <div style={{ height: 18 }} />
+      <ReportTable name="ត្រួតពិនិត្យលម្អិត" title={`ស្ថានភាពអតិថិជនលម្អិត${only ? " — " + only : ""}`}
+        sub={`ពី ${fdate(from)} ដល់ ${fdate(to)} · ${curName(cur)}${only ? "" : " (ចុចឈ្មោះក្រុមខាងលើដើម្បីច្រោះ)"}`} rows={detail} landscape
+        cols={[
+          { key: "no", label: "ល.រ", align: "c", render: (_r, i) => i + 1, text: (_r, i) => i + 1 },
+          { key: "g", label: by === "branch" ? "សាខា" : "ភ្នាក់ងារ", text: (r) => gk(r) },
+          { key: "cu", label: "អតិថិជន", render: (r) => <Link href={`/loans/${r.id}`}>{r.customer_name}</Link>, text: (r) => r.customer_name },
+          { key: "ph", label: "ទូរស័ព្ទ", text: (r) => r.customer_phone },
+          { key: "st", label: "ស្ថានភាព", render: (r) => <StatusBadge s={r.status} />, text: (r) => (STATUS_LABEL as any)[r.status] || r.status },
+          { key: "pl", label: "ត្រូវប្រមូល", align: "r", render: (r) => num(r.planned, cur), text: (r) => r.planned, sum: (r) => r.planned, fmt: (n) => num(n, cur) },
+          { key: "co", label: "ប្រមូលបាន", align: "r", render: (r) => num(r.collected, cur), text: (r) => r.collected, sum: (r) => r.collected, fmt: (n) => num(n, cur) },
+          { key: "lp", label: "បង់ចុងក្រោយ", align: "c", render: (r) => (r.lastPay ? fdate(r.lastPay) : "—"), text: (r) => (r.lastPay ? fdate(r.lastPay) : "") },
+          { key: "ld", label: "ហួសថ្ងៃ", align: "c", render: (r) => (r.lateDays > 0 ? <span className="badge red">{r.lateDays}</span> : "—"), text: (r) => r.lateDays },
+          { key: "la", label: "ទឹកប្រាក់ហួស", align: "r", render: (r) => num(r.lateAmount, cur), text: (r) => r.lateAmount, sum: (r) => r.lateAmount, fmt: (n) => num(n, cur) },
+        ]}
+        empty="គ្មានទិន្នន័យ" />
     </div>
   );
 }
