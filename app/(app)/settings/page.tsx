@@ -22,6 +22,11 @@ export default function Settings() {
     setBusy(true);
     try { const r = await api("seed", { method: "POST", body: {} }); toast(`បានបង្កើតទិន្នន័យគំរូ ${r.customers} នាក់`); } catch (e: any) { toast(e.message, true); } finally { setBusy(false); }
   }
+  async function clearSeed() {
+    if (!confirm("លុបទិន្នន័យគំរូទាំងអស់ (អតិថិជន កម្ចី ការបង់ប្រាក់ ភ្នាក់ងារ និងសាខាគំរូ)? ទិន្នន័យពិតរបស់អ្នកមិនត្រូវលុបទេ។")) return;
+    setBusy(true);
+    try { const r = await api("seed-clear", { method: "POST", body: {} }); toast(`បានលុបទិន្នន័យគំរូ ${r.customers} នាក់`); } catch (e: any) { toast(e.message, true); } finally { setBusy(false); }
+  }
   async function addHol() {
     if (!hd) return;
     try { await api("holidays", { body: { hdate: hd, name: hn } }); setHd(""); setHn(""); hol.reload(); } catch (e: any) { toast(e.message, true); }
@@ -55,7 +60,7 @@ export default function Settings() {
         <div className="bar">{FONTS.map((f) => <button key={f} className={"btn" + (o.font === f ? " p" : "")} style={{ fontFamily: `'${f}'` }} onClick={() => set("font", f)}>{f}</button>)}</div>
         <div className="muted-box" style={{ fontSize: 18, fontFamily: `'${o.font}'` }}>ប្រព័ន្ធគ្រប់គ្រងកម្ចី — ការប្រាក់ ១២៣,៤៥៦៧៨៩ ៛ · The quick brown fox</div>
       </div>
-      <div className="bar"><button className="btn p" disabled={busy} onClick={save}>រក្សាទុកការកំណត់</button><button className="btn" disabled={busy} onClick={seed}>🧪 បង្កើតទិន្នន័យគំរូ (សាកល្បង)</button></div>
+      <div className="bar"><button className="btn p" disabled={busy} onClick={save}>រក្សាទុកការកំណត់</button><button className="btn" disabled={busy} onClick={seed}>🧪 បញ្ចូលទិន្នន័យគំរូ (សាខា ភ្នាក់ងារ អតិថិជន)</button><button className="btn" disabled={busy} onClick={clearSeed}>🗑 លុបទិន្នន័យគំរូ</button></div>
       <div className="card">
         <h2>ថ្ងៃឈប់សម្រាកជាតិ (ប្រើក្នុងការគណនាថ្ងៃបង់ "ដកថ្ងៃបុណ្យជាតិ")</h2>
         <div className="bar"><input className="inp" type="date" value={hd} onChange={(e) => setHd(e.target.value)} /><input className="inp" placeholder="ឈ្មោះថ្ងៃឈប់" value={hn} onChange={(e) => setHn(e.target.value)} style={{ flex: 1 }} /><button className="btn p" onClick={addHol}>បន្ថែម</button></div>

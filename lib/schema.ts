@@ -108,12 +108,18 @@ CREATE INDEX IF NOT EXISTS idx_pay_loan ON payments(loan_id);
 CREATE INDEX IF NOT EXISTS idx_cust_org ON customers(org_id)
 `;
 
+const MIGRATE = `
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+`;
+
 declare global { var __schemaReady: Promise<void> | undefined }
 
 /** បង្កើតតារាងប្រសិនបើមិនទាន់មាន (ដំណើរការម្ដងក្នុងមួយ instance) */
 export function ensureSchema() {
   if (!globalThis.__schemaReady) {
-    globalThis.__schemaReady = exec(DDL).catch((e) => {
+    globalThis.__schemaReady = exec(DDL + ";\n" + MIGRATE).catch((e) => {
       globalThis.__schemaReady = undefined;
       throw e;
     });

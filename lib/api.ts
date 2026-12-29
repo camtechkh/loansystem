@@ -6,7 +6,7 @@ import { getOrg, holidaysOf, intArr, loadLoans, scope } from "./service";
 import { calcLoan, type LoanParams } from "./loan";
 import { todayKH } from "./util";
 import HOL from "./holidays-kh-2026.json";
-import { seedDemo } from "./seed";
+import { seedDemo, clearDemo } from "./seed";
 
 export class ApiError extends Error {
   constructor(public status: number, msg: string) { super(msg); }
@@ -516,6 +516,11 @@ export async function handle(method: string, segs: string[], url: URL, body: any
       const sess = need(s);
       if (sess.role !== "owner") throw forbid();
       return seedDemo(sess);
+    }
+    case "seed-clear": {
+      const sess = need(s);
+      if (sess.role !== "owner") throw forbid();
+      return clearDemo(sess);
     }
     case "admin": if (b === "orgs") return adminOrgs(ctx); break;
   }

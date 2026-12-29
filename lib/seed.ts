@@ -4,6 +4,7 @@ import type { Session } from "./auth";
 import { calcLoan, addDays, type LoanParams } from "./loan";
 import { getOrg, holidaysOf, intArr } from "./service";
 import { todayKH } from "./util";
+import { ApiError } from "./api";
 
 const NAMES = [
   ["ស៊ុន សុភ័ក្ត្រ", "ប្រុស"], ["ជា សុវណ្ណារី", "ស្រី"], ["ហេង វិសាល", "ប្រុស"], ["គឹម ស្រីនិច", "ស្រី"],
@@ -16,10 +17,12 @@ const PLACES = ["ភ្នំពេញ", "កណ្ដាល", "កំពង់�
 /** បង្កើតទិន្នន័យគំរូ (អតិថិជន កម្ចី ការបង់ប្រាក់) សម្រាប់សាកល្បង */
 export async function seedDemo(s: Session) {
   const org = (await getOrg(s.org))!;
+  const ex = await q<{ n: number }>("SELECT count(*)::int n FROM customers WHERE org_id=$1 AND demo", [s.org]);
+  if (ex[0].n > 0) throw new ApiError(400, "មានទិន្នន័យគំរូរួចហើយ — សូមលុបគំរូចាស់ជាមុនសិន");
   let branches = await q<{ id: number }>("SELECT id FROM branches WHERE org_id=$1 AND active ORDER BY id", [s.org]);
   if (org.mode === "multi" && branches.length < 2) {
     for (const n of ["សាខាសៀមរាប", "សាខាបាត់ដំបង"]) {
-      await q("INSERT INTO branches(org_id,name,address) VALUES($1,$2,$3)", [s.org, n, n.replace("សាខា", "ខេត្ត")]);
+      await q("INSERT INTO branches(org_id,name,address,demo) VALUES($1,$2,$3,true)", [s.org, n, n.replace("សាខា", "ខេត្ត")]);
     }
     branches = await q("SELECT id FROM branches WHERE org_id=$1 AND active ORDER BY id", [s.org]);
   }
@@ -30,7 +33,7 @@ export async function seedDemo(s: Session) {
       if (ag.length < 2) {
         for (let n = ag.length + 1; n <= 2; n++) {
           const un = `ag${s.org}b${b.id}n${n}`;
-          await q("INSERT INTO users(org_id,branch_id,username,pass_hash,name,role) VALUES($1,$2,$3,$4,$5,'agent') ON CONFLICT DO NOTHING",
+          await q("INSERT INTO users(org_id,branch_id,username,pass_hash,name,role,demo) VALUES($1,$2,$3,$4,$5,'agent',true) ON CONFLICT DO NOTHING",
             [s.org, b.id, un, bcrypt.hashSync("123456", 8), `ភ្នាក់ងារ ${n} (${un})`]);
         }
         ag = await q("SELECT id FROM users WHERE org_id=$1 AND branch_id=$2 AND role='agent' AND active ORDER BY id", [s.org, b.id]);
@@ -57,8 +60,8 @@ export async function seedDemo(s: Session) {
     const ags = agentsByBranch.get(br.id) || [];
     const agent = ags.length ? ags[i % ags.length] : null;
     const cu = (await q<{ id: number }>(
-      `INSERT INTO customers(org_id,branch_id,agent_id,name,gender,dob,id_no,id_date,address,phone)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      `INSERT INTO customers(org_id,branch_id,agent_id,name,gender,dob,id_no,id_date,address,phone,demo)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true) RETURNING id`,
       [s.org, br.id, agent, name, gender, `${1975 + (i * 3) % 25}-${String(1 + (i % 12)).padStart(2, "0")}-${String(3 + i).padStart(2, "0")}`,
         `0${10100000 + i * 137}`, "2022-05-10", PLACES[i % PLACES.length], `0${96000000 + i * 7919}`],
     ))[0];
@@ -89,4 +92,16 @@ export async function seedDemo(s: Session) {
     created++;
   }
   return { ok: true, customers: created };
+}
+
+/** លុបតែទិន្នន័យគំរូ (អតិថិជន កម្ចី ការបង់ប្រាក់ ភ្នាក់ងារ សាខាគំរូ) — ទិន្នន័យពិតមិនប៉ះពាល់ */
+export async function clearDemo(s: Session) {
+  const c = await q<{ id: number }>("DELETE FROM customers WHERE org_id=$1 AND demo RETURNING id", [s.org]);
+  await q("DELETE FROM users WHERE org_id=$1 AND demo AND role='agent'", [s.org]);
+  await q(
+    `DELETE FROM branches b WHERE b.org_id=$1 AND b.demo
+       AND NOT EXISTS (SELECT 1 FROM customers WHERE branch_id=b.id)
+       AND NOT EXISTS (SELECT 1 FROM users WHERE branch_id=b.id)
+       AND NOT EXISTS (SELECT 1 FROM loans WHERE branch_id=b.id)`, [s.org]);
+  return { ok: true, customers: c.length };
 }
