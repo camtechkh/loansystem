@@ -5,6 +5,7 @@ import { calcLoan, addDays, type LoanParams } from "./loan";
 import { getOrg, holidaysOf, intArr } from "./service";
 import { todayKH } from "./util";
 import { ApiError } from "./api";
+import HOL from "./holidays-kh-2026.json";
 
 const NAMES = [
   ["ស៊ុន សុភ័ក្ត្រ", "ប្រុស"], ["ជា សុវណ្ណារី", "ស្រី"], ["ហេង វិសាល", "ប្រុស"], ["គឹម ស្រីនិច", "ស្រី"],
@@ -104,4 +105,48 @@ export async function clearDemo(s: Session) {
        AND NOT EXISTS (SELECT 1 FROM users WHERE branch_id=b.id)
        AND NOT EXISTS (SELECT 1 FROM loans WHERE branch_id=b.id)`, [s.org]);
   return { ok: true, customers: c.length };
+}
+
+const DEMO_ORGS = [
+  { user: "demo_solo", name: "គំរូ ១ — ឯកជនតែមួយ (គ្មានសាខា គ្មានបុគ្គលិក)", mode: "single", agentMode: "solo" },
+  { user: "demo_single", name: "គំរូ ២ — អាជីវកម្មតែមួយ មានភ្នាក់ងារ", mode: "single", agentMode: "agents" },
+  { user: "demo_multi", name: "គំរូ ៣ — ច្រើនសាខា មានភ្នាក់ងារ", mode: "multi", agentMode: "agents" },
+] as const;
+
+/** Super Admin៖ បង្កើតស្ថាប័នគំរូ ៣ ប្រភេទ ជាមួយទិន្នន័យកម្ចី (ម្ចាស់ពាក្យសម្ងាត់ 123456) */
+export async function seedDemoOrgs() {
+  const made: { user: string; name: string }[] = [];
+  for (const d of DEMO_ORGS) {
+    if ((await q("SELECT 1 FROM users WHERE username=$1", [d.user])).length) continue;
+    const org = (await q<{ id: number }>(
+      "INSERT INTO orgs(name,address,phone,mode,agent_mode,demo) VALUES($1,'ភ្នំពេញ','096 43 88 547',$2,$3,true) RETURNING id",
+      [d.name, d.mode, d.agentMode],
+    ))[0];
+    const br = (await q<{ id: number }>(
+      "INSERT INTO branches(org_id,name,address) VALUES($1,$2,'ភ្នំពេញ') RETURNING id",
+      [org.id, d.mode === "single" ? "ការិយាល័យកណ្ដាល" : "ការិយាល័យកណ្ដាល (សាខាមេ)"],
+    ))[0];
+    const u = (await q<{ id: number }>(
+      "INSERT INTO users(org_id,branch_id,username,pass_hash,name,role) VALUES($1,$2,$3,$4,$5,'owner') RETURNING id",
+      [org.id, br.id, d.user, bcrypt.hashSync("123456", 8), "ម្ចាស់ " + d.user],
+    ))[0];
+    for (const [hd, n] of HOL as [string, string][])
+      await q("INSERT INTO holidays(org_id,hdate,name) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", [org.id, hd, n]);
+    const sess: Session = { uid: u.id, org: org.id, role: "owner", branch: null, name: "ម្ចាស់ " + d.user };
+    await seedDemo(sess);
+    if (d.mode === "multi") {
+      const b2 = await q<{ id: number }>("SELECT id FROM branches WHERE org_id=$1 AND id<>$2 ORDER BY id LIMIT 1", [org.id, br.id]);
+      if (b2[0])
+        await q("INSERT INTO users(org_id,branch_id,username,pass_hash,name,role) VALUES($1,$2,'demo_mgr',$3,'អ្នកគ្រប់គ្រងសាខា (demo_mgr)','manager') ON CONFLICT DO NOTHING",
+          [org.id, b2[0].id, bcrypt.hashSync("123456", 8)]);
+    }
+    made.push({ user: d.user, name: d.name });
+  }
+  return { ok: true, made };
+}
+
+/** Super Admin៖ លុបស្ថាប័នគំរូទាំងអស់ (ទិន្នន័យទាំងអស់ក្នុងស្ថាប័ននោះ) — ស្ថាប័នពិតមិនប៉ះពាល់ */
+export async function clearDemoOrgs() {
+  const r = await q<{ id: number }>("DELETE FROM orgs WHERE demo RETURNING id");
+  return { ok: true, orgs: r.length };
 }

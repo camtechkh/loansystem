@@ -109,6 +109,7 @@ CREATE INDEX IF NOT EXISTS idx_cust_org ON customers(org_id)
 `;
 
 const MIGRATE = `
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
 ALTER TABLE branches ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;

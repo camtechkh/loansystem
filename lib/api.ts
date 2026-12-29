@@ -6,7 +6,7 @@ import { getOrg, holidaysOf, intArr, loadLoans, scope } from "./service";
 import { calcLoan, type LoanParams } from "./loan";
 import { todayKH } from "./util";
 import HOL from "./holidays-kh-2026.json";
-import { seedDemo, clearDemo } from "./seed";
+import { seedDemo, clearDemo, seedDemoOrgs, clearDemoOrgs } from "./seed";
 
 export class ApiError extends Error {
   constructor(public status: number, msg: string) { super(msg); }
@@ -507,11 +507,13 @@ async function holidays(ctx: Ctx) {
 
 async function adminOrgs(ctx: Ctx) {
   if (!ctx.s || ctx.s.role !== "super") throw forbid();
+  if (ctx.method === "POST" && ctx.segs[2] === "seed") return seedDemoOrgs();
+  if (ctx.method === "POST" && ctx.segs[2] === "clear") return clearDemoOrgs();
   if (ctx.method === "PUT") {
     await q("UPDATE orgs SET active=$2 WHERE id=$1", [ID(ctx.segs[2]), ctx.body.active !== false]);
     return { ok: true };
   }
-  return q(`SELECT o.id,o.name,o.mode,o.agent_mode,o.active,o.created_at,
+  return q(`SELECT o.id,o.name,o.mode,o.agent_mode,o.active,o.demo,o.created_at,
       (SELECT count(*)::int FROM users u WHERE u.org_id=o.id AND u.active) AS users,
       (SELECT count(*)::int FROM branches b WHERE b.org_id=o.id) AS branches,
       (SELECT count(*)::int FROM customers c WHERE c.org_id=o.id) AS customers,
