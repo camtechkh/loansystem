@@ -53,7 +53,7 @@ export function useApi<T = any>(path: string | null) {
 
 export interface Me {
   user: { uid: number; org: number; role: "super" | "owner" | "manager" | "agent"; branch: number | null; name: string };
-  org: { id: number; name: string; address: string; phone: string; telegram: string; logo: string; mode: "single" | "multi"; agent_mode: "agents" | "solo"; font: string } | null;
+  org: { id: number; name: string; address: string; phone: string; telegram: string; logo: string; mode: "single" | "multi"; agent_mode: "agents" | "solo"; font: string; theme: string; tg_set: boolean; tg_on_loan: boolean; tg_on_pay: boolean; tg_daily: boolean } | null;
   branches: { id: number; name: string }[];
   agents: { id: number; name: string; branch_id: number | null }[];
 }

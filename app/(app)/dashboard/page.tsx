@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useApi, useMe } from "@/lib/client";
 import { fdate, money, num, curName } from "@/lib/util";
+import { AlertTriangle, Banknote, CalendarDays, Landmark } from "@/components/icons";
 
 export default function Dashboard() {
   const me = useMe();
@@ -24,10 +25,10 @@ export default function Dashboard() {
           <div key={c} className="grid" style={{ gap: 12 }}>
             <h2 style={{ fontSize: 17 }}>រូបិយប័ណ្ណ៖ {curName(c)} ({c})</h2>
             <div className="grid g4">
-              <div className="kpi"><div className="l">ប្រាក់កម្ចីនៅខាងក្រៅ (ប្រាក់ដើមនៅសល់)</div><div className="v">{money(k.outstanding, c)}</div><div className="s">{k.active} កម្ចីកំពុងដំណើរការ / សរុប {k.loans}</div></div>
-              <div className="kpi blue"><div className="l">ត្រូវប្រមូលថ្ងៃនេះ</div><div className="v">{money(k.dueTodayAmount, c)}</div><div className="s">{k.dueTodayCount} នាក់</div></div>
-              <div className="kpi red"><div className="l">ហួសកំណត់ (ជំពាក់)</div><div className="v">{money(k.overdueAmount, c)}</div><div className="s">{k.overdueCount} នាក់</div></div>
-              <div className="kpi gold"><div className="l">ប្រមូលបានខែនេះ</div><div className="v">{money(k.collectedMonth, c)}</div><div className="s">ថ្ងៃនេះ {money(k.collectedToday, c)} · ចំណូល (ការប្រាក់+សេវា) {money(k.incomeMonth, c)}</div></div>
+              <div className="kpi"><div className="ic"><Landmark size={20} /></div><div className="l">ប្រាក់កម្ចីនៅខាងក្រៅ (ប្រាក់ដើមនៅសល់)</div><div className="v">{money(k.outstanding, c)}</div><div className="s">{k.active} កម្ចីកំពុងដំណើរការ / សរុប {k.loans}</div></div>
+              <div className="kpi blue"><div className="ic"><CalendarDays size={20} /></div><div className="l">ត្រូវប្រមូលថ្ងៃនេះ</div><div className="v">{money(k.dueTodayAmount, c)}</div><div className="s">{k.dueTodayCount} នាក់</div></div>
+              <div className="kpi red"><div className="ic"><AlertTriangle size={20} /></div><div className="l">ហួសកំណត់ (ជំពាក់)</div><div className="v">{money(k.overdueAmount, c)}</div><div className="s">{k.overdueCount} នាក់</div></div>
+              <div className="kpi gold"><div className="ic"><Banknote size={20} /></div><div className="l">ប្រមូលបានខែនេះ</div><div className="v">{money(k.collectedMonth, c)}</div><div className="s">ថ្ងៃនេះ {money(k.collectedToday, c)} · ចំណូល (ការប្រាក់+សេវា) {money(k.incomeMonth, c)}</div></div>
             </div>
           </div>
         );

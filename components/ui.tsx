@@ -3,6 +3,7 @@ import { ReactNode, useRef, useState } from "react";
 import { exportPdf, exportPng, exportXlsx, resizePhoto } from "@/lib/export";
 import { STATUS_COLOR, STATUS_LABEL, fdate, todayKH } from "@/lib/util";
 import { useMe, useToast } from "@/lib/client";
+import { Download, FileSpreadsheet, FileText, ImageIcon, Printer } from "./icons";
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   return (
@@ -87,10 +88,10 @@ export function ReportTable<T>({ title, sub, cols, rows, name, footerNote, lands
   return (
     <div>
       <div className="bar hide-print">
-        <button className="btn" onClick={() => window.print()}>🖨 ព្រីន</button>
-        <button className="btn" disabled={!!busy} onClick={() => run("png", () => exportPng(ref.current!, fileName))}>{busy === "png" ? "…" : "🖼 ទាញជា PNG"}</button>
-        <button className="btn" disabled={!!busy} onClick={() => run("pdf", () => exportPdf(ref.current!, fileName, land))}>{busy === "pdf" ? "…" : "📄 ទាញជា PDF"}</button>
-        <button className="btn" disabled={!!busy} onClick={() => run("xlsx", xl)}>📊 Excel</button>
+        <button className="btn" onClick={() => window.print()}><Printer />ព្រីន</button>
+        <LoadBtn disabled={!!busy} loading={busy === "png"} onClick={() => run("png", () => exportPng(ref.current!, fileName))}><ImageIcon />ទាញជា PNG</LoadBtn>
+        <LoadBtn disabled={!!busy} loading={busy === "pdf"} onClick={() => run("pdf", () => exportPdf(ref.current!, fileName, land))}><FileText />ទាញជា PDF</LoadBtn>
+        <LoadBtn disabled={!!busy} loading={busy === "xlsx"} onClick={() => run("xlsx", xl)}><FileSpreadsheet />Excel</LoadBtn>
         <label className="mut" style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 13 }}>
           <input type="checkbox" checked={land} onChange={(e) => setLand(e.target.checked)} /> PDF ផ្ដេក
         </label>
@@ -135,9 +136,9 @@ export function ExportButtons({ target, name, landscape }: { target: React.RefOb
   const run = async (k: string, fn: () => Promise<void>) => { setBusy(k); try { await fn(); } catch (e: any) { toast(e.message || "បរាជ័យ", true); } finally { setBusy(""); } };
   return (
     <>
-      <button className="btn" onClick={() => window.print()}>🖨 ព្រីន</button>
-      <button className="btn" disabled={!!busy} onClick={() => run("png", () => exportPng(target.current!, name))}>{busy === "png" ? "…" : "🖼 PNG"}</button>
-      <button className="btn" disabled={!!busy} onClick={() => run("pdf", () => exportPdf(target.current!, name, landscape))}>{busy === "pdf" ? "…" : "📄 PDF"}</button>
+      <button className="btn" onClick={() => window.print()}><Printer />ព្រីន</button>
+      <LoadBtn disabled={!!busy} loading={busy === "png"} onClick={() => run("png", () => exportPng(target.current!, name))}><ImageIcon />PNG</LoadBtn>
+      <LoadBtn disabled={!!busy} loading={busy === "pdf"} onClick={() => run("pdf", () => exportPdf(target.current!, name, landscape))}><FileText />PDF</LoadBtn>
     </>
   );
 }

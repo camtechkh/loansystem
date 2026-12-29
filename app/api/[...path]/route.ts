@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ApiError, handle } from "@/lib/api";
 import { getSession } from "@/lib/auth";
+import { runDailyAlerts } from "@/lib/alerts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -8,6 +9,11 @@ export const maxDuration = 60;
 async function run(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;
   try {
+    if (path[0] === "cron" && path[1] === "alerts") {
+      const secret = process.env.CRON_SECRET;
+      if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "មិនមានសិទ្ធិ" }, { status: 401 });
+      return NextResponse.json(await runDailyAlerts());
+    }
     let body: any = null;
     if (req.method !== "GET" && req.method !== "DELETE") {
       try { body = await req.json(); } catch { body = {}; }

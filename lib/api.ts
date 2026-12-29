@@ -7,6 +7,10 @@ import { calcLoan, type LoanParams } from "./loan";
 import { todayKH } from "./util";
 import HOL from "./holidays-kh-2026.json";
 import { seedDemo, clearDemo, seedDemoOrgs, clearDemoOrgs } from "./seed";
+import { tgSend, tgNotify, esc } from "./telegram";
+import { dailySummary } from "./alerts";
+import { newSecret, qrFor, verifyCode } from "./twofa";
+import { fdate, money } from "./util";
 
 export class ApiError extends Error {
   constructor(public status: number, msg: string) { super(msg); }
@@ -92,6 +96,11 @@ async function login(ctx: Ctx) {
   const u = r[0];
   if (!u || !bcrypt.compareSync(password, u.pass_hash)) throw new ApiError(401, "ឈ្មោះអ្នកប្រើ ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ");
   if (!u.active || !u.org_active) throw new ApiError(403, "គណនីនេះត្រូវបានផ្អាក");
+  if (u.totp_on) {
+    const code = S(ctx.body.code, 10).replace(/\s/g, "");
+    if (!code) return { need2fa: true };
+    if (!verifyCode(u.totp_secret, code)) throw new ApiError(401, "កូដ 2FA មិនត្រឹមត្រូវ ឬផុតកំណត់");
+  }
   await setSessionCookie({ uid: u.id, org: u.org_id, role: u.role, branch: u.role === "owner" ? null : u.branch_id, name: u.name });
   return { ok: true, role: u.role };
 }
@@ -100,7 +109,8 @@ async function me(ctx: Ctx) {
   const s = ctx.s;
   if (!s) throw new ApiError(401, "មិនទាន់ចូល");
   if (s.role === "super") return { user: s, org: null, branches: [] };
-  const org = await getOrg(s.org);
+  const org: any = await getOrg(s.org);
+  if (org) { org.tg_set = !!(org.tg_token && org.tg_chat); delete org.tg_token; delete org.tg_chat; }
   const branches = await q("SELECT id,name FROM branches WHERE org_id=$1 AND active ORDER BY id", [s.org]);
   const agents = s.role === "agent" ? [] : await q(
     `SELECT id,name,branch_id FROM users WHERE org_id=$1 AND role='agent' AND active ${s.role === "manager" && s.branch ? "AND branch_id=" + Number(s.branch) : ""} ORDER BY name`, [s.org]);
@@ -113,10 +123,10 @@ async function orgPut(ctx: Ctx) {
   if (s.role !== "owner") throw forbid();
   const b = ctx.body;
   await q(
-    `UPDATE orgs SET name=$2,address=$3,phone=$4,telegram=$5,mode=$6,agent_mode=$7,font=$8,logo=$9 WHERE id=$1`,
+    `UPDATE orgs SET name=$2,address=$3,phone=$4,telegram=$5,mode=$6,agent_mode=$7,font=$8,logo=$9,theme=$10 WHERE id=$1`,
     [s.org, S(b.name) || "ស្ថាប័នកម្ចី", S(b.address), S(b.phone, 30), S(b.telegram, 60),
       oneOf(b.mode, ["single", "multi"], "multi"), oneOf(b.agent_mode, ["agents", "solo"], "agents"),
-      S(b.font, 40) || "Kantumruy Pro", S(b.logo, 400000)],
+      S(b.font, 40) || "Kantumruy Pro", S(b.logo, 400000), oneOf(b.theme, ["ocean", "emerald", "violet", "rose", "amber", "slate"], "ocean")],
   );
   return { ok: true };
 }
@@ -326,6 +336,7 @@ async function loans(ctx: Ctx) {
       [s.org, cu.branch_id, agent, cid, p.principal, p.currency, p.rate, p.rateType, p.term, p.termUnit, p.start, p.loanType, p.freq,
         p.dayRule, p.admType, p.admVal, p.colType, p.colVal, p.feeMode, S(b.note)],
     ))[0];
+    await tgNotify(s.org, "loan", `🆕 <b>កម្ចីថ្មី</b>\nអតិថិជន: ${esc(cu.name)}\nចំនួន: <b>${money(p.principal, p.currency)}</b>\nរយៈពេល: ${p.term} ${p.termUnit === "day" ? "ថ្ងៃ" : "ខែ"} · ការប្រាក់ ${p.rate}%\nចាប់ផ្ដើម: ${fdate(p.start)}\nដោយ: ${esc(s.name)}`);
     return r;
   }
   if (!id) throw bad("id");
@@ -396,6 +407,8 @@ async function payments(ctx: Ctx) {
       [s.org, L.branch_id, L.agent_id, loanId, L.customer_id, payDate, intArr(nos), kind, pr, it, fe, Math.max(0, N(b.discount)),
         S(b.receiver, 80) || s.name, S(b.note), s.uid],
     ))[0];
+    const tot = pr + it + fe;
+    await tgNotify(s.org, "pay", `💵 <b>ទទួលប្រាក់</b>${kind === "payoff" ? " (បង់ផ្ដាច់)" : ""}\nអតិថិជន: ${esc(L.customer_name)}\nចំនួន: <b>${money(tot, L.params.currency)}</b>\nកម្ចី: ${esc(L.code)} · ${fdate(payDate)}\nអ្នកទទួល: ${esc(S(b.receiver, 80) || s.name)}`);
     return row;
   }
   if (ctx.method === "DELETE" && id) {
@@ -522,6 +535,204 @@ async function adminOrgs(ctx: Ctx) {
     FROM orgs o ORDER BY o.id DESC`);
 }
 
+// ===================== SECURITY (2FA, password) =====================
+async function security(ctx: Ctx) {
+  const s = need(ctx.s);
+  if (s.role === "super") throw forbid();
+  const act = ctx.segs[1], sub = ctx.segs[2];
+  const u = (await q<any>("SELECT * FROM users WHERE id=$1", [s.uid]))[0];
+  if (!u) throw new ApiError(404, "រកមិនឃើញគណនី");
+  if (ctx.method === "GET") return { username: u.username, totp_on: u.totp_on };
+  if (act === "password") {
+    const oldp = S(ctx.body.old, 100), np = S(ctx.body.new, 100);
+    if (!bcrypt.compareSync(oldp, u.pass_hash)) throw bad("ពាក្យសម្ងាត់បច្ចុប្បន្នមិនត្រឹមត្រូវ");
+    if (np.length < 6) throw bad("ពាក្យសម្ងាត់ថ្មីត្រូវមានយ៉ាងតិច ៦ តួ");
+    await q("UPDATE users SET pass_hash=$2 WHERE id=$1", [u.id, bcrypt.hashSync(np, 10)]);
+    return { ok: true };
+  }
+  if (act === "2fa" && sub === "setup") {
+    if (u.totp_on) throw bad("2FA បានបើករួចហើយ");
+    const secret = newSecret();
+    await q("UPDATE users SET totp_secret=$2 WHERE id=$1", [u.id, secret]);
+    return { secret, qr: await qrFor(secret, u.username) };
+  }
+  if (act === "2fa" && sub === "enable") {
+    if (!u.totp_secret) throw bad("សូមចុច 'ចាប់ផ្ដើមបើក 2FA' ជាមុន");
+    if (!verifyCode(u.totp_secret, S(ctx.body.code, 10))) throw bad("កូដមិនត្រឹមត្រូវ");
+    await q("UPDATE users SET totp_on=true WHERE id=$1", [u.id]);
+    return { ok: true };
+  }
+  if (act === "2fa" && sub === "disable") {
+    if (!bcrypt.compareSync(S(ctx.body.password, 100), u.pass_hash)) throw bad("ពាក្យសម្ងាត់មិនត្រឹមត្រូវ");
+    if (u.totp_on && !verifyCode(u.totp_secret, S(ctx.body.code, 10))) throw bad("កូដ 2FA មិនត្រឹមត្រូវ");
+    await q("UPDATE users SET totp_on=false,totp_secret='' WHERE id=$1", [u.id]);
+    return { ok: true };
+  }
+  throw new ApiError(404, "រកមិនឃើញ API");
+}
+
+// ===================== TELEGRAM ALERTS =====================
+async function alerts(ctx: Ctx) {
+  const s = need(ctx.s);
+  if (s.role !== "owner") throw forbid();
+  const o = (await q<any>("SELECT tg_token,tg_chat,tg_on_loan,tg_on_pay,tg_daily,name FROM orgs WHERE id=$1", [s.org]))[0];
+  const act = ctx.segs[1];
+  if (ctx.method === "GET") {
+    return { has_token: !!o.tg_token, token_hint: o.tg_token ? "••••" + o.tg_token.slice(-6) : "", chat: o.tg_chat, on_loan: o.tg_on_loan, on_pay: o.tg_on_pay, daily: o.tg_daily, cron: !!process.env.CRON_SECRET };
+  }
+  const b = ctx.body;
+  if (act === "test") {
+    const r = await tgSend(S(b.token, 200) || o.tg_token, S(b.chat, 60) || o.tg_chat, `✅ <b>${esc(o.name)}</b>\nការភ្ជាប់ Telegram ដំណើរការជោគជ័យ។`);
+    if (!r.ok) throw bad("ផ្ញើមិនបាន៖ " + r.error);
+    return { ok: true };
+  }
+  if (act === "daily-now") {
+    const r = await tgSend(o.tg_token, o.tg_chat, await dailySummary(s.org, o.name));
+    if (!r.ok) throw bad("ផ្ញើមិនបាន៖ " + r.error);
+    return { ok: true };
+  }
+  const token = S(b.token, 200);
+  await q("UPDATE orgs SET tg_token=$2,tg_chat=$3,tg_on_loan=$4,tg_on_pay=$5,tg_daily=$6 WHERE id=$1",
+    [s.org, token || o.tg_token, S(b.chat, 60), b.on_loan !== false, b.on_pay !== false, b.daily !== false]);
+  return { ok: true };
+}
+
+// ===================== OTHER INCOME / EXPENSE + INCOME STATEMENT =====================
+function txScope(s: Session, params: any[]) {
+  const w = [`t.org_id=$${params.push(s.org)}`];
+  if (s.role === "manager" && s.branch) w.push(`t.branch_id=$${params.push(s.branch)}`);
+  return w.join(" AND ");
+}
+async function txs(ctx: Ctx) {
+  const s = need(ctx.s);
+  if (s.role === "agent" || s.role === "super") throw forbid();
+  const id = ID(ctx.segs[1]);
+  if (ctx.method === "GET") {
+    const f = ctx.url.searchParams;
+    const params: any[] = [];
+    const where = [txScope(s, params)];
+    if (D(f.get("from"))) where.push(`t.tx_date >= $${params.push(D(f.get("from")))}`);
+    if (D(f.get("to"))) where.push(`t.tx_date <= $${params.push(D(f.get("to")))}`);
+    if (ID(f.get("branch"))) where.push(`t.branch_id=$${params.push(ID(f.get("branch")))}`);
+    if (["income", "expense"].includes(f.get("kind") || "")) where.push(`t.kind=$${params.push(f.get("kind"))}`);
+    return q(`SELECT t.*,b.name AS branch_name FROM tx t LEFT JOIN branches b ON b.id=t.branch_id WHERE ${where.join(" AND ")} ORDER BY t.tx_date DESC,t.id DESC LIMIT 5000`, params);
+  }
+  if (ctx.method === "POST") {
+    const b = ctx.body;
+    const amount = N(b.amount);
+    if (!(amount > 0)) throw bad("សូមបញ្ចូលចំនួនទឹកប្រាក់");
+    let branch = ID(b.branch_id);
+    if (s.role === "manager") branch = s.branch;
+    if (!branch) branch = (await q<{ id: number }>("SELECT id FROM branches WHERE org_id=$1 AND active ORDER BY id LIMIT 1", [s.org]))[0]?.id ?? null;
+    if (branch && !(await q("SELECT 1 FROM branches WHERE id=$1 AND org_id=$2", [branch, s.org])).length) throw bad("សាខាមិនត្រឹមត្រូវ");
+    const r = await q<{ id: number }>(
+      "INSERT INTO tx(org_id,branch_id,tx_date,kind,category,amount,currency,note,by_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
+      [s.org, branch, D(b.tx_date) || todayKH(), oneOf(b.kind, ["income", "expense"], "expense"), S(b.category, 80), amount, oneOf(b.currency, ["USD", "KHR"], "USD"), S(b.note), s.name]);
+    return r[0];
+  }
+  if (ctx.method === "DELETE" && id) {
+    const params: any[] = [id];
+    const r = await q(`DELETE FROM tx t WHERE t.id=$1 AND ${txScope(s, params)} RETURNING id`, params);
+    if (!r.length) throw new ApiError(404, "រកមិនឃើញ");
+    return { ok: true };
+  }
+  throw new ApiError(405, "មិនគាំទ្រ");
+}
+
+/** របាយការណ៍ចំណេញ-ខាតបង់ (Income Statement) */
+async function incomeStatement(ctx: Ctx) {
+  const s = need(ctx.s);
+  if (s.role === "agent" || s.role === "super") throw forbid();
+  const f = ctx.url.searchParams;
+  const today = todayKH();
+  const from = D(f.get("from")) || today.slice(0, 8) + "01";
+  const to = D(f.get("to")) || today;
+  const branch = s.role === "manager" ? s.branch : ID(f.get("branch"));
+  const pp: any[] = [];
+  const pw = [scope(s, "p", pp), `p.pay_date >= $${pp.push(from)}`, `p.pay_date <= $${pp.push(to)}`];
+  if (branch) pw.push(`p.branch_id=$${pp.push(branch)}`);
+  const pays = await q<any>(
+    `SELECT l.currency, to_char(to_date(p.pay_date,'YYYY-MM-DD'),'YYYY-MM') AS m,
+            SUM(p.principal) AS pr, SUM(p.interest) AS it, SUM(p.fee) AS fe, SUM(p.discount) AS di
+     FROM payments p JOIN loans l ON l.id=p.loan_id WHERE ${pw.join(" AND ")} GROUP BY 1,2`, pp);
+  const tp: any[] = [];
+  const tw = [txScope(s, tp), `t.tx_date >= $${tp.push(from)}`, `t.tx_date <= $${tp.push(to)}`];
+  if (branch) tw.push(`t.branch_id=$${tp.push(branch)}`);
+  const other = await q<any>(
+    `SELECT t.currency,t.kind,t.category,to_char(to_date(t.tx_date,'YYYY-MM-DD'),'YYYY-MM') AS m,SUM(t.amount) AS amt FROM tx t WHERE ${tw.join(" AND ")} GROUP BY 1,2,3,4`, tp);
+  const lp: any[] = [];
+  const lw = [scope(s, "l", lp), `l.start_date >= $${lp.push(from)}`, `l.start_date <= $${lp.push(to)}`];
+  if (branch) lw.push(`l.branch_id=$${lp.push(branch)}`);
+  const disb = await q<any>(`SELECT l.currency,count(*)::int AS n,SUM(l.principal) AS amt FROM loans l WHERE ${lw.join(" AND ")} GROUP BY 1`, lp);
+  return { from, to, pays: pays.map((r) => ({ ...r, pr: +r.pr, it: +r.it, fe: +r.fe, di: +r.di })), other: other.map((r) => ({ ...r, amt: +r.amt })), disb: disb.map((r) => ({ ...r, amt: +r.amt })) };
+}
+
+// ===================== BACKUP / RESTORE =====================
+const BK_TABLES = ["branches", "users", "customers", "loans", "payments", "holidays", "tx"] as const;
+async function backup(ctx: Ctx) {
+  const s = need(ctx.s);
+  if (s.role !== "owner") throw forbid();
+  if (ctx.method === "GET") {
+    const out: any = { app: "loan-system", version: 2, exported_at: new Date().toISOString(), tables: {} };
+    const org: any = (await q("SELECT * FROM orgs WHERE id=$1", [s.org]))[0];
+    delete org.tg_token;
+    out.org = org;
+    for (const t of BK_TABLES) out.tables[t] = await q(`SELECT * FROM ${t} WHERE org_id=$1 ORDER BY id`.replace("ORDER BY id", t === "holidays" ? "ORDER BY hdate" : "ORDER BY id"), [s.org]);
+    return out;
+  }
+  // restore
+  const d = ctx.body;
+  if (d?.app !== "loan-system" || !d.tables) throw bad("ឯកសារ backup មិនត្រឹមត្រូវ");
+  const T = d.tables as Record<string, any[]>;
+  const cols = async (t: string) => (await q<{ column_name: string }>("SELECT column_name FROM information_schema.columns WHERE table_name=$1", [t])).map((c) => c.column_name);
+  const nextIds = async (t: string, n: number) => n ? (await q<{ id: number }>(`SELECT nextval(pg_get_serial_sequence('${t}','id'))::int AS id FROM generate_series(1,$1)`, [n])).map((r) => r.id) : [];
+  const insertRows = async (t: string, rows: any[]) => {
+    if (!rows.length) return;
+    const tc = await cols(t);
+    const use = Object.keys(rows[0]).filter((k) => tc.includes(k));
+    for (let i = 0; i < rows.length; i += 400) {
+      const chunk = rows.slice(i, i + 400);
+      await q(`INSERT INTO ${t}(${use.join(",")}) SELECT ${use.join(",")} FROM jsonb_populate_recordset(null::${t}, $1::jsonb)`, [JSON.stringify(chunk)]);
+    }
+  };
+  // លុបទិន្នន័យចាស់ (រក្សាអ្នកប្រើបច្ចុប្បន្ន)
+  await q("DELETE FROM payments WHERE org_id=$1", [s.org]);
+  await q("DELETE FROM loans WHERE org_id=$1", [s.org]);
+  await q("DELETE FROM customers WHERE org_id=$1", [s.org]);
+  await q("DELETE FROM tx WHERE org_id=$1", [s.org]);
+  await q("DELETE FROM holidays WHERE org_id=$1", [s.org]);
+  await q("DELETE FROM users WHERE org_id=$1 AND id<>$2", [s.org, s.uid]);
+  await q("DELETE FROM branches WHERE org_id=$1", [s.org]);
+  const map = (t: string, ids: number[], old: any[]) => { const m = new Map<number, number>(); old.forEach((r, i) => m.set(r.id, ids[i])); return m; };
+  // branches
+  const bR = T.branches || []; const bm = map("branches", await nextIds("branches", bR.length), bR);
+  await insertRows("branches", bR.map((r) => ({ ...r, id: bm.get(r.id), org_id: s.org })));
+  // users (រំលង username ដែលមានរួចហើយ)
+  const me = (await q<any>("SELECT username FROM users WHERE id=$1", [s.uid]))[0];
+  const um = new Map<number, number>();
+  const taken = new Set((await q<{ username: string }>("SELECT username FROM users")).map((r) => r.username));
+  const uR = (T.users || []).filter((r) => { if (r.username === me.username) return false; return !taken.has(r.username); });
+  const uids = await nextIds("users", uR.length);
+  uR.forEach((r, i) => um.set(r.id, uids[i]));
+  const meOld = (T.users || []).find((r) => r.username === me.username);
+  if (meOld) um.set(meOld.id, s.uid);
+  await insertRows("users", uR.map((r) => ({ ...r, id: um.get(r.id), org_id: s.org, branch_id: r.branch_id ? bm.get(r.branch_id) ?? null : null })));
+  if (meOld?.branch_id && bm.get(meOld.branch_id)) await q("UPDATE users SET branch_id=$2 WHERE id=$1", [s.uid, bm.get(meOld.branch_id)]);
+  // customers, loans, payments
+  const cR = T.customers || []; const cm = map("customers", await nextIds("customers", cR.length), cR);
+  const rb = (v: any) => (v ? bm.get(v) ?? null : null), ru = (v: any) => (v ? um.get(v) ?? null : null);
+  await insertRows("customers", cR.map((r) => ({ ...r, id: cm.get(r.id), org_id: s.org, branch_id: rb(r.branch_id), agent_id: ru(r.agent_id) })));
+  const lR = T.loans || []; const lm = map("loans", await nextIds("loans", lR.length), lR);
+  await insertRows("loans", lR.map((r) => ({ ...r, id: lm.get(r.id), org_id: s.org, branch_id: rb(r.branch_id), agent_id: ru(r.agent_id), customer_id: cm.get(r.customer_id) })));
+  const pR = (T.payments || []).filter((r) => lm.has(r.loan_id)); const pm = map("payments", await nextIds("payments", pR.length), pR);
+  await insertRows("payments", pR.map((r) => ({ ...r, id: pm.get(r.id), org_id: s.org, branch_id: rb(r.branch_id), agent_id: ru(r.agent_id), loan_id: lm.get(r.loan_id), customer_id: cm.get(r.customer_id), created_by: r.created_by ? ru(r.created_by) : null })));
+  const hR = T.holidays || [];
+  await insertRows("holidays", hR.map((r) => { const { id, ...x } = r; return { ...x, org_id: s.org }; }));
+  const xR = T.tx || []; const xm = map("tx", await nextIds("tx", xR.length), xR);
+  await insertRows("tx", xR.map((r) => ({ ...r, id: xm.get(r.id), org_id: s.org, branch_id: rb(r.branch_id) })));
+  return { ok: true, customers: cR.length, loans: lR.length, payments: pR.length };
+}
+
 export async function handle(method: string, segs: string[], url: URL, body: any, s: Session | null) {
   await ensureSchema();
   const ctx: Ctx = { s, segs, url, body: body || {}, method };
@@ -541,6 +752,11 @@ export async function handle(method: string, segs: string[], url: URL, body: any
     case "payments": return payments(ctx);
     case "collect": return collect(ctx);
     case "supervise": return supervise(ctx);
+    case "security": return security(ctx);
+    case "alerts": return alerts(ctx);
+    case "tx": return txs(ctx);
+    case "income-statement": return incomeStatement(ctx);
+    case "backup": return backup(ctx);
     case "dashboard": return dashboard(ctx);
     case "holidays": return holidays(ctx);
     case "seed": {

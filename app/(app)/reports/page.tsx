@@ -1,18 +1,21 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { qs, useApi, useMe } from "@/lib/client";
 import { OrgFilters, ReportTable, StatusBadge } from "@/components/ui";
 import { KH_MONTHS, STATUS_LABEL, curName, fdate, kd, money, num, todayKH } from "@/lib/util";
 
 const TABS = [
   ["plan", "ផែនការប្រមូលតាមភ្នាក់ងារ"], ["late", "អតិថិជនហួសកំណត់"], ["group", "សរុបខ្ចី/សង តាមក្រុម"],
-  ["sup", "ត្រួតពិនិត្យសាខា/ភ្នាក់ងារ"], ["close", "បិទបញ្ជីប្រចាំខែ"], ["port", "ស្ថានភាពកម្ចី"],
+  ["sup", "ត្រួតពិនិត្យសាខា/ភ្នាក់ងារ"], ["pl", "ចំណេញ - ខាតបង់"], ["close", "បិទបញ្ជីប្រចាំខែ"], ["port", "ស្ថានភាពកម្ចី"],
 ];
 const T = (a: any) => a.principal + a.interest + a.fee;
 
 export default function Reports() {
-  const [tab, setTab] = useState("plan");
+  const sp = useSearchParams();
+  const [tab, setTab] = useState(sp.get("tab") || "plan");
+  useEffect(() => { setTab(sp.get("tab") || "plan"); }, [sp]);
   return (
     <div>
       <div className="tabs hide-print">{TABS.map(([k, l]) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}</div>
@@ -20,6 +23,7 @@ export default function Reports() {
       {tab === "late" && <Plan late />}
       {tab === "group" && <Group />}
       {tab === "sup" && <Supervise />}
+      {tab === "pl" && <IncomeStatement />}
       {tab === "close" && <Closing />}
       {tab === "port" && <Portfolio />}
     </div>
@@ -277,6 +281,70 @@ function Supervise() {
           { key: "la", label: "ទឹកប្រាក់ហួស", align: "r", render: (r) => num(r.lateAmount, cur), text: (r) => r.lateAmount, sum: (r) => r.lateAmount, fmt: (n) => num(n, cur) },
         ]}
         empty="គ្មានទិន្នន័យ" />
+    </div>
+  );
+}
+
+
+/** របាយការណ៍ចំណេញ - ខាតបង់ (Income Statement) */
+function IncomeStatement() {
+  const me = useMe();
+  const t = todayKH();
+  const [from, setFrom] = useState(t.slice(0, 8) + "01"); const [to, setTo] = useState(t);
+  const [branch, setBranch] = useState(0); const [agent, setAgent] = useState(0); const [cur, setCur] = useState("USD");
+  const { data } = useApi<any>("income-statement" + qs({ from, to, branch }));
+  const v = useMemo(() => {
+    const pays = (data?.pays || []).filter((r: any) => r.currency === cur);
+    const oth = (data?.other || []).filter((r: any) => r.currency === cur);
+    const sum = (a: any[], k: string) => a.reduce((x, r) => x + (r[k] || 0), 0);
+    const incCat = new Map<string, number>(), expCat = new Map<string, number>();
+    for (const r of oth) { const m = r.kind === "income" ? incCat : expCat; m.set(r.category || "ផ្សេងៗ", (m.get(r.category || "ផ្សេងៗ") || 0) + r.amt); }
+    const interest = sum(pays, "it"), fee = sum(pays, "fe"), disc = sum(pays, "di"), princ = sum(pays, "pr");
+    const otherInc = [...incCat.values()].reduce((a, b) => a + b, 0), otherExp = [...expCat.values()].reduce((a, b) => a + b, 0);
+    const income = interest + fee + otherInc;
+    const net = income - disc - otherExp;
+    const dis = (data?.disb || []).find((r: any) => r.currency === cur);
+    // តាមខែ
+    const months = new Map<string, { inc: number; exp: number }>();
+    for (const r of pays) { const m = months.get(r.m) || { inc: 0, exp: 0 }; m.inc += r.it + r.fe; m.exp += r.di; months.set(r.m, m); }
+    for (const r of oth) { const m = months.get(r.m) || { inc: 0, exp: 0 }; if (r.kind === "income") m.inc += r.amt; else m.exp += r.amt; months.set(r.m, m); }
+    return { interest, fee, disc, princ, otherInc, otherExp, income, net, incCat, expCat, disb: dis?.amt || 0, disbN: dis?.n || 0, months: [...months.entries()].sort() };
+  }, [data, cur]);
+  const row = (label: string, val: number, bold = false, color?: string) => (
+    <div className={"stat-row" + (bold ? " tot" : "")}><span>{label}</span><span style={{ color, fontVariantNumeric: "tabular-nums" }}>{money(val, cur)}</span></div>
+  );
+  return (
+    <div>
+      <div className="bar">
+        <label className="mut">ពី <input className="inp" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="mut">ដល់ <input className="inp" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <OrgFilters branch={branch} agent={agent} setBranch={setBranch} setAgent={setAgent} />
+        <select className="inp" value={cur} onChange={(e) => setCur(e.target.value)}><option value="USD">ដុល្លារ</option><option value="KHR">រៀល</option></select>
+      </div>
+      <ReportTable name="ចំណេញខាត" title="របាយការណ៍ចំណេញ - ខាតបង់" sub={`ពី ${fdate(from)} ដល់ ${fdate(to)} · ${curName(cur)}`}
+        rows={[
+          { k: "ចំណូលពីកម្ចី", h: 1 }, { k: "ការប្រាក់ទទួលបាន", v: v.interest }, { k: "ថ្លៃសេវា (រដ្ឋបាល/ប្រមូល)", v: v.fee },
+          { k: "ចំណូលផ្សេងៗ", v: v.otherInc }, ...[...v.incCat.entries()].map(([k, a]) => ({ k: "   · " + k, v: a, sub: 1 })),
+          { k: "ចំណូលសរុប", v: v.income, t: 1 },
+          { k: "ចំណាយ", h: 1 }, { k: "ការបញ្ចុះតម្លៃ (បង់ផ្ដាច់)", v: v.disc },
+          { k: "ចំណាយប្រតិបត្តិការផ្សេងៗ", v: v.otherExp }, ...[...v.expCat.entries()].map(([k, a]) => ({ k: "   · " + k, v: a, sub: 1 })),
+          { k: "ចំណាយសរុប", v: v.disc + v.otherExp, t: 1 },
+          { k: "ចំណេញ (ខាត) សុទ្ធ", v: v.net, t: 2 },
+          { k: "ព័ត៌មានបន្ថែម", h: 1 },
+          { k: `ប្រាក់ដើមបញ្ចេញក្នុងរយៈពេល (${v.disbN} កម្ចី)`, v: v.disb }, { k: "ប្រាក់ដើមត្រឡប់មកវិញ", v: v.princ },
+        ]}
+        cols={[
+          { key: "k", label: "ប្រភេទ", render: (r: any) => (r.h ? <b style={{ color: "var(--pri2)" }}>{r.k}</b> : r.t ? <b>{r.k}</b> : <span style={{ whiteSpace: "pre" }}>{r.k}</span>), text: (r: any) => r.k },
+          { key: "v", label: `ចំនួន (${cur})`, align: "r", render: (r: any) => (r.v === undefined ? "" : r.t === 2 ? <b style={{ color: r.v < 0 ? "var(--red)" : "var(--green)" }}>{money(r.v, cur)}</b> : r.t ? <b>{money(r.v, cur)}</b> : money(r.v, cur)), text: (r: any) => (r.v === undefined ? "" : num(r.v, cur)) },
+        ]}
+        empty="គ្មានទិន្នន័យ" />
+      {v.months.length > 1 && (
+        <div className="card" style={{ marginTop: 16 }}>
+          <h2>ចំណូល ធៀបចំណាយ តាមខែ ({curName(cur)})</h2>
+          <div className="tbl-wrap"><table className="t"><thead><tr><th>ខែ</th><th className="r">ចំណូល</th><th className="r">ចំណាយ</th><th className="r">ចំណេញសុទ្ធ</th></tr></thead>
+            <tbody>{v.months.map(([m, x]) => <tr key={m}><td>{m}</td><td className="r">{num(x.inc, cur)}</td><td className="r">{num(x.exp, cur)}</td><td className="r" style={{ color: x.inc - x.exp < 0 ? "var(--red)" : "var(--green)" }}>{num(x.inc - x.exp, cur)}</td></tr>)}</tbody></table></div>
+        </div>
+      )}
     </div>
   );
 }

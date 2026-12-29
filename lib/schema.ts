@@ -109,6 +109,28 @@ CREATE INDEX IF NOT EXISTS idx_cust_org ON customers(org_id)
 `;
 
 const MIGRATE = `
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS theme text NOT NULL DEFAULT 'ocean';
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS tg_token text NOT NULL DEFAULT '';
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS tg_chat text NOT NULL DEFAULT '';
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS tg_on_loan boolean NOT NULL DEFAULT true;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS tg_on_pay boolean NOT NULL DEFAULT true;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS tg_daily boolean NOT NULL DEFAULT true;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_on boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS tx (
+  id serial PRIMARY KEY,
+  org_id int NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  branch_id int REFERENCES branches(id) ON DELETE SET NULL,
+  tx_date text NOT NULL,
+  kind text NOT NULL,
+  category text NOT NULL DEFAULT '',
+  amount double precision NOT NULL DEFAULT 0,
+  currency text NOT NULL DEFAULT 'USD',
+  note text NOT NULL DEFAULT '',
+  by_name text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_tx_org ON tx(org_id, tx_date);
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
 ALTER TABLE branches ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;

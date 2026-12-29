@@ -1,4 +1,5 @@
 "use client";
+import { Banknote, CheckCircle2, Pencil, Trash2 } from "@/components/icons";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { api, useApi, useMe, useToast } from "@/lib/client";
@@ -68,9 +69,9 @@ export default function LoanDetail() {
           <div className="mut">{L.branch_name}{L.agent_name ? ` · ភ្នាក់ងារ ${L.agent_name}` : ""}</div>
         </div>
         <div className="bar" style={{ margin: 0 }}>
-          {!L.closed && <button className="btn g" onClick={() => setPay(true)}>💵 ទទួលប្រាក់</button>}
-          {admin && <button className="btn" onClick={() => setEdit({ ...p })}>✏️ កែ</button>}
-          {admin && <button className="btn d" onClick={delLoan}>🗑 លុប</button>}
+          {!L.closed && <button className="btn g" onClick={() => setPay(true)}><Banknote />ទទួលប្រាក់</button>}
+          {admin && <button className="btn" onClick={() => setEdit({ ...p })}><Pencil />កែ</button>}
+          {admin && <button className="btn d" onClick={delLoan}><Trash2 />លុប</button>}
         </div>
       </div>
       <div className="grid g4">
@@ -155,7 +156,7 @@ export default function LoanDetail() {
                 <tr><td>បញ្ចុះតម្លៃ (ដកពីការប្រាក់ → សេវា → ប្រាក់ដើម)</td><td className="r"><input className="inp" style={{ width: 140, textAlign: "right" }} type="number" min="0" step="any" value={disc || ""} onChange={(e) => setDisc(+e.target.value)} /></td></tr>
                 <tr><td><b>សរុបត្រូវបង់ផ្ដាច់</b></td><td className="r" style={{ fontSize: 18 }}><b>{money(quote.total, cur)}</b></td></tr>
               </tbody></table>
-              <div className="acts"><button className="btn g" disabled={busy || quote.total <= 0} onClick={doPayoff}>✔ ទទួលប្រាក់ និងបិទកម្ចី</button></div>
+              <div className="acts"><button className="btn g" disabled={busy || quote.total <= 0} onClick={doPayoff}><CheckCircle2 />ទទួលប្រាក់ និងបិទកម្ចី</button></div>
             </>
           )}
         </div>
