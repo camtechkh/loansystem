@@ -134,3 +134,10 @@ table.t .r{text-align:right;font-variant-numeric:tabular-nums}.t .c{text-align:c
 @media print{.noexp{display:none!important}}
 .side .btn{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.3)}
 table.t td a{white-space:nowrap}
+
+.spin{width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;display:inline-block;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.btn.loading:disabled{opacity:.85;cursor:progress}
+.toploading{position:fixed;left:0;right:0;top:0;height:3px;z-index:100;background:linear-gradient(90deg,transparent,var(--pri2),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:slide 1s linear infinite}
+@keyframes slide{from{background-position:-40% 0}to{background-position:140% 0}}
+@media print{.toploading{display:none}}

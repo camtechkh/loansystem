@@ -1,7 +1,21 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
+let pending = 0;
+const bump = (d: number) => { pending = Math.max(0, pending + d); if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("api-busy", { detail: pending })); };
+/** ចំនួនសំណើកំពុងដំណើរការ (សម្រាប់របារ loading ខាងលើ) */
+export function usePending() {
+  const [n, setN] = useState(0);
+  useEffect(() => { const h = (e: any) => setN(e.detail); window.addEventListener("api-busy", h); return () => window.removeEventListener("api-busy", h); }, []);
+  return n;
+}
+
 export async function api<T = any>(path: string, opt: { method?: string; body?: any } = {}): Promise<T> {
+  bump(1);
+  try { return await api0<T>(path, opt); } finally { bump(-1); }
+}
+
+async function api0<T = any>(path: string, opt: { method?: string; body?: any } = {}): Promise<T> {
   const res = await fetch("/api/" + path.replace(/^\//, ""), {
     method: opt.method || (opt.body ? "POST" : "GET"),
     headers: opt.body ? { "Content-Type": "application/json" } : undefined,

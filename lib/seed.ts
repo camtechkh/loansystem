@@ -82,13 +82,15 @@ export async function seedDemo(s: Session) {
     const dueRows = calc.rows.filter((r) => r.date <= today);
     const skip = i % 4 === 1 ? 2 : i % 4 === 3 ? 1 : 0;
     const payRows = dueRows.slice(0, Math.max(0, dueRows.length - skip));
-    for (const r of payRows) {
+    if (payRows.length) {
       const inc = p.feeMode === "included";
-      await q(
-        `INSERT INTO payments(org_id,branch_id,agent_id,loan_id,customer_id,pay_date,inst_nos,kind,principal,interest,fee,receiver)
-         VALUES($1,$2,$3,$4,$5,$6,$7::int[],'regular',$8,$9,$10,$11)`,
-        [s.org, br.id, agent, L.id, cu.id, r.date, intArr([r.no]), r.principal, r.interest, inc ? r.admFee + r.colFee : 0, s.name],
-      );
+      const vals: string[] = []; const prm: any[] = [];
+      for (const r of payRows) {
+        const b = prm.length;
+        prm.push(s.org, br.id, agent, L.id, cu.id, r.date, intArr([r.no]), r.principal, r.interest, inc ? r.admFee + r.colFee : 0, s.name);
+        vals.push(`($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7}::int[],'regular',$${b + 8},$${b + 9},$${b + 10},$${b + 11})`);
+      }
+      await q(`INSERT INTO payments(org_id,branch_id,agent_id,loan_id,customer_id,pay_date,inst_nos,kind,principal,interest,fee,receiver) VALUES ${vals.join(",")}`, prm);
     }
     created++;
   }
@@ -114,9 +116,10 @@ const DEMO_ORGS = [
 ] as const;
 
 /** Super Admin៖ បង្កើតស្ថាប័នគំរូ ៣ ប្រភេទ ជាមួយទិន្នន័យកម្ចី (ម្ចាស់ពាក្យសម្ងាត់ 123456) */
-export async function seedDemoOrgs() {
+export async function seedDemoOrgs(only?: number) {
   const made: { user: string; name: string }[] = [];
-  for (const d of DEMO_ORGS) {
+  for (const [i, d] of DEMO_ORGS.entries()) {
+    if (only !== undefined && i !== only) continue;
     if ((await q("SELECT 1 FROM users WHERE username=$1", [d.user])).length) continue;
     const org = (await q<{ id: number }>(
       "INSERT INTO orgs(name,address,phone,mode,agent_mode,demo) VALUES($1,'ភ្នំពេញ','096 43 88 547',$2,$3,true) RETURNING id",

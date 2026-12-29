@@ -165,3 +165,13 @@ export function OrgFilters({ branch, agent, setBranch, setAgent }: { branch: num
     </>
   );
 }
+
+
+/** ប៊ូតុងមាន spinner ពេលកំពុងដំណើរការ */
+export function LoadBtn({ loading, children, className = "btn", disabled, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { loading?: boolean }) {
+  return (
+    <button {...rest} className={className + (loading ? " loading" : "")} disabled={disabled || loading}>
+      {loading && <span className="spin" aria-hidden />}{children}
+    </button>
+  );
+}

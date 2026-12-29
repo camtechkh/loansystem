@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api, useApi, useMe, useToast } from "@/lib/client";
-import { Field } from "@/components/ui";
+import { Field, LoadBtn } from "@/components/ui";
 import { resizePhoto } from "@/lib/export";
 import { FONTS, fdate } from "@/lib/util";
 
@@ -9,6 +9,7 @@ export default function Settings() {
   const me = useMe(); const toast = useToast();
   const [o, setO] = useState<any>(me.org);
   const [busy, setBusy] = useState(false);
+  const [act, setAct] = useState("");
   const hol = useApi<any[]>("holidays");
   const [hd, setHd] = useState(""); const [hn, setHn] = useState("");
   useEffect(() => { document.documentElement.style.setProperty("--font", `'${o.font}','Noto Sans Khmer',system-ui,sans-serif`); }, [o.font]);
@@ -19,13 +20,13 @@ export default function Settings() {
   }
   async function seed() {
     if (!confirm("បង្កើតអតិថិជន ១៦ នាក់ + កម្ចី + ការបង់ប្រាក់គំរូ សម្រាប់សាកល្បង?")) return;
-    setBusy(true);
-    try { const r = await api("seed", { method: "POST", body: {} }); toast(`បានបង្កើតទិន្នន័យគំរូ ${r.customers} នាក់`); } catch (e: any) { toast(e.message, true); } finally { setBusy(false); }
+    setBusy(true); setAct("seed");
+    try { const r = await api("seed", { method: "POST", body: {} }); toast(`បានបង្កើតទិន្នន័យគំរូ ${r.customers} នាក់`); } catch (e: any) { toast(e.message, true); } finally { setBusy(false); setAct(""); }
   }
   async function clearSeed() {
     if (!confirm("លុបទិន្នន័យគំរូទាំងអស់ (អតិថិជន កម្ចី ការបង់ប្រាក់ ភ្នាក់ងារ និងសាខាគំរូ)? ទិន្នន័យពិតរបស់អ្នកមិនត្រូវលុបទេ។")) return;
-    setBusy(true);
-    try { const r = await api("seed-clear", { method: "POST", body: {} }); toast(`បានលុបទិន្នន័យគំរូ ${r.customers} នាក់`); } catch (e: any) { toast(e.message, true); } finally { setBusy(false); }
+    setBusy(true); setAct("clear");
+    try { const r = await api("seed-clear", { method: "POST", body: {} }); toast(`បានលុបទិន្នន័យគំរូ ${r.customers} នាក់`); } catch (e: any) { toast(e.message, true); } finally { setBusy(false); setAct(""); }
   }
   async function addHol() {
     if (!hd) return;
@@ -60,7 +61,7 @@ export default function Settings() {
         <div className="bar">{FONTS.map((f) => <button key={f} className={"btn" + (o.font === f ? " p" : "")} style={{ fontFamily: `'${f}'` }} onClick={() => set("font", f)}>{f}</button>)}</div>
         <div className="muted-box" style={{ fontSize: 18, fontFamily: `'${o.font}'` }}>ប្រព័ន្ធគ្រប់គ្រងកម្ចី — ការប្រាក់ ១២៣,៤៥៦៧៨៩ ៛ · The quick brown fox</div>
       </div>
-      <div className="bar"><button className="btn p" disabled={busy} onClick={save}>រក្សាទុកការកំណត់</button><button className="btn" disabled={busy} onClick={seed}>🧪 បញ្ចូលទិន្នន័យគំរូ (សាខា ភ្នាក់ងារ អតិថិជន)</button><button className="btn" disabled={busy} onClick={clearSeed}>🗑 លុបទិន្នន័យគំរូ</button></div>
+      <div className="bar"><button className="btn p" disabled={busy} onClick={save}>រក្សាទុកការកំណត់</button><LoadBtn loading={act === "seed"} disabled={busy} onClick={seed}>{act === "seed" ? "កំពុងបញ្ចូល…" : "🧪 បញ្ចូលទិន្នន័យគំរូ (សាខា ភ្នាក់ងារ អតិថិជន)"}</LoadBtn><LoadBtn loading={act === "clear"} disabled={busy} onClick={clearSeed}>{act === "clear" ? "កំពុងលុប…" : "🗑 លុបទិន្នន័យគំរូ"}</LoadBtn></div>
       <div className="card">
         <h2>ថ្ងៃឈប់សម្រាកជាតិ (ប្រើក្នុងការគណនាថ្ងៃបង់ "ដកថ្ងៃបុណ្យជាតិ")</h2>
         <div className="bar"><input className="inp" type="date" value={hd} onChange={(e) => setHd(e.target.value)} /><input className="inp" placeholder="ឈ្មោះថ្ងៃឈប់" value={hn} onChange={(e) => setHn(e.target.value)} style={{ flex: 1 }} /><button className="btn p" onClick={addHol}>បន្ថែម</button></div>

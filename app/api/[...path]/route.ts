@@ -3,7 +3,7 @@ import { ApiError, handle } from "@/lib/api";
 import { getSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 async function run(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;

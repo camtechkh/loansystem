@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { api, Me, MeCtx, ToastCtx } from "@/lib/client";
+import { api, Me, MeCtx, ToastCtx, usePending } from "@/lib/client";
 import { ROLES } from "@/lib/util";
 
 const TITLES: Record<string, string> = {
@@ -11,6 +11,7 @@ const TITLES: Record<string, string> = {
 };
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
+  const pend = usePending();
   const [me, setMe] = useState<Me | null>(null);
   const [toast, setToast] = useState<{ m: string; err: boolean } | null>(null);
   const [open, setOpen] = useState(false);
@@ -70,6 +71,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <button className="btn menu-btn" onClick={() => setOpen(!open)} aria-label="ម៉ឺនុយ">☰</button>
               <h1>{title}</h1>
             </header>
+            {pend > 0 && <div className="toploading" />}
             <main className="page">{children}</main>
           </div>
         </div>

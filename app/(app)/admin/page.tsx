@@ -1,27 +1,38 @@
 "use client";
 import { api, useApi, useToast } from "@/lib/client";
-import { Badge } from "@/components/ui";
+import { useState } from "react";
+import { Badge, LoadBtn } from "@/components/ui";
 import { fdate } from "@/lib/util";
 
 export default function Admin() {
   const toast = useToast();
   const { data, reload, loading } = useApi<any[]>("admin/orgs");
+  const [busy, setBusy] = useState("");
   const tot = (k: string) => (data || []).reduce((a, o) => a + (o[k] || 0), 0);
   async function toggle(o: any) {
     try { await api(`admin/orgs/${o.id}`, { method: "PUT", body: { active: !o.active } }); toast("បានធ្វើបច្ចុប្បន្នភាព"); reload(); } catch (e: any) { toast(e.message, true); }
   }
   async function seed() {
     if (!confirm("បង្កើតស្ថាប័នគំរូ ៣ ប្រភេទ (ឯកជនតែមួយ / មានភ្នាក់ងារ / ច្រើនសាខា) ជាមួយទិន្នន័យកម្ចី? ពាក្យសម្ងាត់ម្ចាស់ = 123456")) return;
-    try { const r = await api("admin/orgs/seed", { method: "POST", body: {} }); toast(r.made.length ? `បានបង្កើតស្ថាប័នគំរូ ${r.made.length}` : "ស្ថាប័នគំរូមានរួចហើយ"); reload(); } catch (e: any) { toast(e.message, true); }
+    let n = 0;
+    try {
+      for (let i = 0; i < 3; i++) {
+        setBusy(`កំពុងបង្កើត ${i + 1}/៣…`);
+        const r = await api(`admin/orgs/seed?i=${i}`, { method: "POST", body: {} });
+        n += r.made.length; reload();
+      }
+      toast(n ? `បានបង្កើតស្ថាប័នគំរូ ${n}` : "ស្ថាប័នគំរូមានរួចហើយ");
+    } catch (e: any) { toast(e.message, true); } finally { setBusy(""); reload(); }
   }
   async function clear() {
     if (!confirm("លុបស្ថាប័នគំរូទាំងអស់ និងទិន្នន័យទាំងអស់របស់ពួកគេ? ស្ថាប័នពិតមិនត្រូវលុបទេ។")) return;
-    try { const r = await api("admin/orgs/clear", { method: "POST", body: {} }); toast(`បានលុបស្ថាប័នគំរូ ${r.orgs}`); reload(); } catch (e: any) { toast(e.message, true); }
+    setBusy("កំពុងលុប…");
+    try { const r = await api("admin/orgs/clear", { method: "POST", body: {} }); toast(`បានលុបស្ថាប័នគំរូ ${r.orgs}`); } catch (e: any) { toast(e.message, true); } finally { setBusy(""); reload(); }
   }
   if (loading && !data) return <div className="empty">កំពុងផ្ទុក…</div>;
   return (
     <div className="grid" style={{ gap: 14 }}>
-      <div className="bar"><button className="btn p" onClick={seed}>🧪 បង្កើតស្ថាប័នគំរូ (៣ ប្រភេទ)</button><button className="btn" onClick={clear}>🗑 លុបស្ថាប័នគំរូ</button></div>
+      <div className="bar"><LoadBtn className="btn p" loading={busy.startsWith("កំពុងបង្កើត")} disabled={!!busy} onClick={seed}>{busy.startsWith("កំពុងបង្កើត") ? busy : "🧪 បង្កើតស្ថាប័នគំរូ (៣ ប្រភេទ)"}</LoadBtn><LoadBtn loading={busy === "កំពុងលុប…"} disabled={!!busy} onClick={clear}>{busy === "កំពុងលុប…" ? busy : "🗑 លុបស្ថាប័នគំរូ"}</LoadBtn></div>
       <div className="grid g4">
         <div className="kpi"><div className="l">ស្ថាប័នសរុប</div><div className="v">{(data || []).length}</div></div>
         <div className="kpi blue"><div className="l">អ្នកប្រើប្រាស់</div><div className="v">{tot("users")}</div></div>

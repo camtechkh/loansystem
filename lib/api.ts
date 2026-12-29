@@ -507,7 +507,7 @@ async function holidays(ctx: Ctx) {
 
 async function adminOrgs(ctx: Ctx) {
   if (!ctx.s || ctx.s.role !== "super") throw forbid();
-  if (ctx.method === "POST" && ctx.segs[2] === "seed") return seedDemoOrgs();
+  if (ctx.method === "POST" && ctx.segs[2] === "seed") return seedDemoOrgs(ctx.url.searchParams.has("i") ? Number(ctx.url.searchParams.get("i")) : undefined);
   if (ctx.method === "POST" && ctx.segs[2] === "clear") return clearDemoOrgs();
   if (ctx.method === "PUT") {
     await q("UPDATE orgs SET active=$2 WHERE id=$1", [ID(ctx.segs[2]), ctx.body.active !== false]);
